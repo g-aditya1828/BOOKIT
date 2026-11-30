@@ -1,10 +1,11 @@
+
 package com.example.ticketbooking.config;
 
 import com.example.ticketbooking.security.JwtAuthenticationFilter;
-import com.example.ticketbooking.security.UserDetailsServiceImpl;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -13,9 +14,6 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
-/**
- * Main Spring Security configuration: stateless JWT, CSRF disabled, role-based access control.
- */
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
@@ -23,30 +21,46 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
-    private final UserDetailsServiceImpl userDetailsService;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
             .csrf(AbstractHttpConfigurer::disable)
             .cors(cors -> {})
-            .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .sessionManagement(sm ->
+                sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+            )
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers(
-                    "/api/auth/**",
+
+                // Public authentication endpoints
+                .requestMatchers("/api/auth/**").permitAll()
+
+                // Public browsing endpoints (read-only)
+                .requestMatchers(HttpMethod.GET,
                     "/api/content/**",
                     "/api/venues/**",
-                    "/api/shows/**",
-                    "/api/bookings/**",
-                    "/api/seat-locks/**",
-                    "/api/payments/**",
-                    "/api/admin/stats",
-                    "/actuator/**"
+                    "/api/shows/**"
                 ).permitAll()
-                .requestMatchers("/api/admin/**").hasAnyRole("ADMINISTRATOR", "ADMIN")
-                .anyRequest().permitAll()
+
+                // Admin endpoints
+                .requestMatchers("/api/admin/**")
+                    .hasAnyRole("ADMINISTRATOR", "ADMIN")
+
+                // Booking, seat locking and payment require login
+                .requestMatchers("/api/bookings/**").authenticated()
+                .requestMatchers("/api/seat-locks/**").authenticated()
+                .requestMatchers("/api/payments/**").authenticated()
+
+                // Health endpoint
+                .requestMatchers("/actuator/health").permitAll()
+
+                // Secure everything else by default
+                .anyRequest().authenticated()
             )
-            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+            .addFilterBefore(
+                jwtAuthenticationFilter,
+                UsernamePasswordAuthenticationFilter.class
+            );
 
         return http.build();
     }

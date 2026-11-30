@@ -1,69 +1,70 @@
+
 import React from 'react';
-import { Seat, ContentItem } from '../types';
+import { ContentItem, Seat, ShowSeat } from '../types';
 
 interface SeatMapProps {
   movie: ContentItem;
+  showSeats: ShowSeat[];
   selectedSeats: Map<string, Seat>;
-  bookedSeats: Set<string>;
-  heldSeats: Set<string>;
   onToggleSeat: (seat: Seat) => void;
 }
 
 export const SeatMap: React.FC<SeatMapProps> = ({
   movie,
+  showSeats,
   selectedSeats,
-  bookedSeats,
-  heldSeats,
   onToggleSeat
 }) => {
-  // Row layout structure (no hardcoding, dynamic multiplier)
-  const rows = [
-    { label: 'A', category: 'PLATINUM' as const, multiplier: 1.5 },
-    { label: 'B', category: 'GOLD' as const, multiplier: 1.25 },
-    { label: 'C', category: 'GOLD' as const, multiplier: 1.25 },
-    { label: 'D', category: 'SILVER' as const, multiplier: 1.0 },
-    { label: 'E', category: 'SILVER' as const, multiplier: 1.0 },
-    { label: 'F', category: 'SILVER' as const, multiplier: 1.0 },
-    { label: 'G', category: 'SILVER' as const, multiplier: 1.0 },
-  ];
+  const rows = Array.from(
+    new Set(showSeats.map((seat) => seat.rowLabel))
+  ).sort();
 
-  const seatsPerRow = 10;
-  const aisleGapAfter = 5;
+  const getSeatLabel = (seat: ShowSeat) =>
+    `${seat.rowLabel}-${String(seat.seatNumber).padStart(2, '0')}`;
 
-  const renderSeatBtn = (rowLabel: string, seatNum: number, category: 'SILVER' | 'GOLD' | 'PLATINUM', multiplier: number) => {
-    const numStr = seatNum.toString().padStart(2, '0');
-    const seatId = `${rowLabel}-${numStr}`;
-    const price = Math.round(movie.basePrice * multiplier);
+  const renderSeat = (backendSeat: ShowSeat) => {
+    const seatLabel = getSeatLabel(backendSeat);
+    const isSelected = selectedSeats.has(seatLabel);
 
-    const isBooked = bookedSeats.has(seatId);
-    const isHeld = heldSeats.has(seatId);
-    const isSelected = selectedSeats.has(seatId);
+    const isBooked = backendSeat.state === 'BOOKED';
+    const isHeld = backendSeat.state === 'HELD';
+
+    const seat: Seat = {
+      id: seatLabel,
+      showSeatId: backendSeat.id,
+      rowLabel: backendSeat.rowLabel,
+      seatNumber: backendSeat.seatNumber,
+      category: backendSeat.category,
+      price: Number(backendSeat.price),
+      status: isSelected
+        ? 'SELECTED'
+        : isBooked
+          ? 'BOOKED'
+          : isHeld
+            ? 'HELD'
+            : 'AVAILABLE'
+    };
 
     let className = 'seat-btn';
+
     if (isBooked) className += ' booked';
     else if (isHeld) className += ' held';
     else if (isSelected) className += ' selected';
     else className += ' available';
 
-    const seatObj: Seat = {
-      id: seatId,
-      rowLabel,
-      seatNumber: seatNum,
-      category,
-      price,
-      status: isSelected ? 'SELECTED' : isBooked ? 'BOOKED' : isHeld ? 'HELD' : 'AVAILABLE'
-    };
-
     return (
       <button
-        key={seatId}
+        key={backendSeat.id}
+        type="button"
         className={className}
         disabled={isBooked || isHeld}
-        title={`Seat ${seatId} (${category} - ₹${price})`}
-        onClick={() => onToggleSeat(seatObj)}
+        title={`Seat ${seatLabel} (${seat.category} - ₹${seat.price})`}
+        onClick={() => onToggleSeat(seat)}
       >
-        <span>{seatNum}</span>
-        <div className={`seat-cat-dot seat-cat-${category.toLowerCase()}`} />
+        <span>{backendSeat.seatNumber}</span>
+        <div
+          className={`seat-cat-dot seat-cat-${backendSeat.category.toLowerCase()}`}
+        />
       </button>
     );
   };
@@ -72,54 +73,80 @@ export const SeatMap: React.FC<SeatMapProps> = ({
     <section className="column-card">
       <div className="seat-map-wrapper">
         <div className="screen-header">
-          <h2 className="screen-title">Select Seat for {movie.title}</h2>
+          <h2 className="screen-title">
+            Select Seat for {movie.title}
+          </h2>
           <div className="cinema-screen" />
         </div>
 
-        <div className="seats-grid-container">
-          {rows.map((row) => (
-            <div key={row.label} className="seat-row">
-              <div className="row-label">{row.label}</div>
+        {showSeats.length === 0 ? (
+          <div className="empty-seats-message">
+            No seats are available for this show.
+          </div>
+        ) : (
+          <div className="seats-grid-container">
+            {rows.map((rowLabel) => {
+              const rowSeats = showSeats
+                .filter((seat) => seat.rowLabel === rowLabel)
+                .sort((a, b) => a.seatNumber - b.seatNumber);
 
-              {/* Group 1: Left of aisle (1 to 5) */}
-              <div className="seats-row-group">
-                {Array.from({ length: aisleGapAfter }, (_, i) =>
-                  renderSeatBtn(row.label, i + 1, row.category, row.multiplier)
-                )}
-              </div>
+              const middle = Math.ceil(rowSeats.length / 2);
 
-              {/* Center Aisle */}
-              <div className="aisle-gap" />
+              return (
+                <div key={rowLabel} className="seat-row">
+                  <div className="row-label">{rowLabel}</div>
 
-              {/* Group 2: Right of aisle (6 to 10) */}
-              <div className="seats-row-group">
-                {Array.from({ length: seatsPerRow - aisleGapAfter }, (_, i) =>
-                  renderSeatBtn(row.label, aisleGapAfter + i + 1, row.category, row.multiplier)
-                )}
-              </div>
+                  <div className="seats-row-group">
+                    {rowSeats.slice(0, middle).map(renderSeat)}
+                  </div>
 
-              <div className="row-label">{row.label}</div>
-            </div>
-          ))}
-        </div>
+                  <div className="aisle-gap" />
 
-        {/* Legend */}
+                  <div className="seats-row-group">
+                    {rowSeats.slice(middle).map(renderSeat)}
+                  </div>
+
+                  <div className="row-label">{rowLabel}</div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         <div className="seat-legend">
           <div className="legend-item">
-            <div className="legend-dot" style={{ background: 'var(--seat-available)', border: '1px solid #ccc' }} />
+            <div
+              className="legend-dot"
+              style={{
+                background: 'var(--seat-available)',
+                border: '1px solid #ccc'
+              }}
+            />
             <span>Available</span>
           </div>
+
           <div className="legend-item">
-            <div className="legend-dot" style={{ background: 'var(--seat-selected)' }} />
+            <div
+              className="legend-dot"
+              style={{ background: 'var(--seat-selected)' }}
+            />
             <span>Selected</span>
           </div>
+
           <div className="legend-item">
-            <div className="legend-dot" style={{ background: 'var(--seat-booked)' }} />
+            <div
+              className="legend-dot"
+              style={{ background: 'var(--seat-booked)' }}
+            />
             <span>Booked</span>
           </div>
+
           <div className="legend-item">
-            <div className="legend-dot" style={{ background: 'var(--seat-held)' }} />
-            <span>Held (5m)</span>
+            <div
+              className="legend-dot"
+              style={{ background: 'var(--seat-held)' }}
+            />
+            <span>Held</span>
           </div>
         </div>
       </div>

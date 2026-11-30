@@ -1,3 +1,4 @@
+
 spring:
   datasource:
     url: ${DB_URL:jdbc:h2:mem:bookit;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=false}
@@ -15,7 +16,6 @@ spring:
     properties:
       hibernate:
         format_sql: true
-        dialect: org.hibernate.dialect.H2Dialect
   flyway:
     enabled: false
 

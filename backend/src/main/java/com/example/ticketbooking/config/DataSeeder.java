@@ -1,7 +1,17 @@
 package com.example.ticketbooking.config;
 
-import com.example.ticketbooking.model.*;
-import com.example.ticketbooking.model.enums.*;
+import com.example.ticketbooking.model.ContentItem;
+import com.example.ticketbooking.model.Venue;
+import com.example.ticketbooking.model.Screen;
+import com.example.ticketbooking.model.Seat;
+import com.example.ticketbooking.model.Show;
+import com.example.ticketbooking.model.ShowSeat;
+import com.example.ticketbooking.model.User;
+
+import com.example.ticketbooking.model.enums.ContentType;
+import com.example.ticketbooking.model.enums.SeatCategory;
+import com.example.ticketbooking.model.enums.ShowStatus;
+import com.example.ticketbooking.model.enums.SeatState;
 import com.example.ticketbooking.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
