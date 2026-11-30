@@ -1,14 +1,9 @@
-/**
- * BOOKIT TypeScript Definitions
- * Clean, descriptive data models matching the backend database schema.
- */
 
 export type ContentType = 'MOVIE' | 'LIVE_EVENT';
 export type SeatCategory = 'SILVER' | 'GOLD' | 'PLATINUM';
 export type SeatStatus = 'AVAILABLE' | 'SELECTED' | 'BOOKED' | 'HELD';
 export type BookingStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED';
 
-// Movie or Live Show Entity
 export interface ContentItem {
   id: number;
   title: string;
@@ -20,9 +15,9 @@ export interface ContentItem {
   basePrice: number;
 }
 
-// Seat Entity
 export interface Seat {
-  id: string; // e.g. "B-04"
+  id: string;
+  showSeatId?: number;
   rowLabel: string;
   seatNumber: number;
   category: SeatCategory;
@@ -30,7 +25,6 @@ export interface Seat {
   status: SeatStatus;
 }
 
-// Venue & Screen
 export interface Venue {
   id: number;
   name: string;
@@ -38,17 +32,34 @@ export interface Venue {
   screenName: string;
 }
 
-// Scheduled Show
 export interface Show {
   id: number;
   contentId: number;
+  contentTitle: string;
+  screenId: number;
+  screenName: string;
   venueId: number;
-  startTime: string; // e.g. "1:00 PM"
-  endTime: string;   // e.g. "3:15 PM"
-  date: string;
+  venueName: string;
+  venueCity: string;
+  showDate: string;
+  startTime: string;
+  endTime: string;
+  basePrice: number;
+  status: string;
+  language: string;
 }
 
-// Booking Summary & Ticket
+export interface ShowSeat {
+  id: number;
+  seatId: number;
+  rowLabel: string;
+  seatNumber: number;
+  category: SeatCategory;
+  state: 'AVAILABLE' | 'HELD' | 'BOOKED';
+  price: number;
+  holdExpiresAt: string | null;
+}
+
 export interface BookingTicket {
   bookingReference: string;
   movieTitle: string;
@@ -58,4 +69,35 @@ export interface BookingTicket {
   seats: string[];
   totalAmount: number;
   qrCodeData: string;
+}
+
+export interface BookingResponse {
+  bookingId: number;
+  bookingRef: string;
+  movieTitle: string;
+  venueName: string;
+  venueCity: string;
+  showDate: string;
+  showTime: string;
+  seats: string[];
+  totalAmount: number;
+  status: BookingStatus;
+  razorpayOrderId: string | null;
+  razorpayKeyId: string | null;
+  createdAt: string;
+}
+
+export interface TicketResponse {
+  ticketId: number;
+  ticketRef: string;
+  bookingRef: string;
+  movieTitle: string;
+  venueName: string;
+  venueCity: string;
+  showDate: string;
+  showTime: string;
+  seats: string[];
+  totalAmount: string;
+  qrCodeBase64: string;
+  issuedAt: string;
 }

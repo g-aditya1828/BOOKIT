@@ -1,3 +1,4 @@
+
 package com.example.ticketbooking.model;
 
 import com.example.ticketbooking.model.enums.SeatState;
@@ -9,8 +10,10 @@ import java.time.LocalDateTime;
 
 @Data
 @Entity
-@Table(name = "show_seats",
-        uniqueConstraints = @UniqueConstraint(columnNames = {"show_id", "seat_id"}))
+@Table(
+    name = "show_seats",
+    uniqueConstraints = @UniqueConstraint(columnNames = {"show_id", "seat_id"})
+)
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
@@ -37,4 +40,7 @@ public class ShowSeat {
     private BigDecimal price;
 
     private LocalDateTime holdExpiresAt;
+
+    @Column(name = "held_by_email")
+    private String heldByEmail;
 }

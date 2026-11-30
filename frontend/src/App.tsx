@@ -1,7 +1,18 @@
-import React, { useState, useEffect } from 'react';
-import { ContentItem, Seat, Venue, BookingTicket } from './types';
-import { api } from './api/api';
+import React, { useEffect, useState } from 'react';
+import {
+  ContentItem,
+  Seat,
+  Venue,
+  BookingTicket,
+  Show,
+  ShowSeat,
+  TicketResponse,
+} from './types';
+
+import { api, AuthUser } from './api/api';
+
 import { Header } from './components/Header';
+import { AuthModal } from './components/AuthModal';
 import { DateScroller } from './components/DateScroller';
 import { AgenticAssistant } from './components/AgenticAssistant';
 import { MovieCatalog } from './components/MovieCatalog';
@@ -9,221 +20,531 @@ import { SeatMap } from './components/SeatMap';
 import { BookingSummary } from './components/BookingSummary';
 import { TicketModal } from './components/TicketModal';
 
-export const App: React.FC = () => {
-  // Theme state: false = Black & Red Cinema Theme (Default); true = Light Mode
+function getStoredUser(): AuthUser | null {
+  try {
+    const token = localStorage.getItem('bookit_auth_token');
+    const storedUser = localStorage.getItem('bookit_user');
+
+    if (!token || !storedUser) return null;
+
+    const user = JSON.parse(storedUser) as AuthUser;
+
+    if (user.token !== token) return null;
+
+    return user;
+  } catch {
+    return null;
+  }
+}
+
+function formatDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+
+  return `${year}-${month}-${day}`;
+}
+
+function formatDateText(date: Date): string {
+  return date.toLocaleDateString('en-IN', {
+    month: 'short',
+    day: '2-digit',
+    year: 'numeric',
+  });
+}
+
+function createTicket(response: TicketResponse): BookingTicket {
+  const qrCode = response.qrCodeBase64 || '';
+
+  return {
+    bookingReference: response.bookingRef,
+    movieTitle: response.movieTitle,
+    venueName: response.venueName,
+    showTime: response.showTime,
+    date: response.showDate,
+    seats: response.seats,
+    totalAmount: Number(response.totalAmount),
+    qrCodeData: qrCode
+      ? qrCode.startsWith('data:')
+        ? qrCode
+        : `data:image/png;base64,${qrCode}`
+      : '',
+  };
+}
+
+const App: React.FC = () => {
+  // Theme
   const [isLightMode, setIsLightMode] = useState(false);
 
-  // Catalog & Venues
+  // Authentication
+  const [user, setUser] = useState<AuthUser | null>(getStoredUser);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+
+  // Catalog and venues
   const [catalog, setCatalog] = useState<ContentItem[]>([]);
   const [venues, setVenues] = useState<Venue[]>([]);
   const [selectedMovie, setSelectedMovie] = useState<ContentItem | null>(null);
-  const [selectedVenueId, setSelectedVenueId] = useState<number>(1);
-  const [selectedShowtime, setSelectedShowtime] = useState<string>('1:00 PM - 3:15 PM');
+  const [selectedVenueId, setSelectedVenueId] = useState<number | null>(null);
 
-  // Date selection state
-  const [selectedDateText, setSelectedDateText] = useState('Aug 05, 2026');
+  // Date and show selection
+  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [selectedDayOffset, setSelectedDayOffset] = useState(0);
+  const [shows, setShows] = useState<Show[]>([]);
+  const [selectedShow, setSelectedShow] = useState<Show | null>(null);
 
-  // Seat management state: Map<seatId, Seat> for instantaneous O(1) select/deselect!
-  const [selectedSeats, setSelectedSeats] = useState<Map<string, Seat>>(new Map());
-  const [bookedSeats, setBookedSeats] = useState<Set<string>>(
-    new Set(['A-01', 'A-02', 'A-03', 'A-04', 'A-05', 'A-09', 'A-10', 'B-08', 'B-09', 'C-01', 'C-02', 'C-03', 'C-06', 'C-07'])
+  // Seats
+  const [showSeats, setShowSeats] = useState<ShowSeat[]>([]);
+  const [selectedSeats, setSelectedSeats] = useState<Map<string, Seat>>(
+    new Map()
   );
-  const [heldSeats, setHeldSeats] = useState<Set<string>>(new Set(['D-05', 'D-06']));
 
-  // Ticket modal
+  const [bookedSeats, setBookedSeats] = useState<Set<string>>(new Set());
+
+  // Loading states
+  const [loadingShows, setLoadingShows] = useState(false);
+  const [loadingSeats, setLoadingSeats] = useState(false);
+  const [paymentLoading, setPaymentLoading] = useState(false);
+
+  // Ticket
   const [isTicketModalOpen, setIsTicketModalOpen] = useState(false);
-  const [confirmedTicket, setConfirmedTicket] = useState<BookingTicket | null>(null);
+  const [confirmedTicket, setConfirmedTicket] =
+    useState<BookingTicket | null>(null);
 
-  // Load catalog and venues on mount
+  // Load catalog and venues
   useEffect(() => {
-    async function loadData() {
-      const cat = await api.getCatalog();
-      const ven = await api.getVenues();
-      setCatalog(cat);
-      setVenues(ven);
-      if (cat.length > 0) setSelectedMovie(cat[0]);
-    }
+    const loadData = async () => {
+      try {
+        const [catalogData, venueData] = await Promise.all([
+          api.getCatalog(),
+          api.getVenues(),
+        ]);
+
+        setCatalog(catalogData);
+        setVenues(venueData);
+
+        if (catalogData.length > 0) {
+          setSelectedMovie(catalogData[0]);
+        }
+
+        if (venueData.length > 0) {
+          setSelectedVenueId(venueData[0].id);
+        }
+      } catch (error) {
+        console.error('Failed to load BOOKIT data:', error);
+        alert('Unable to load movies and venues. Please refresh the page.');
+      }
+    };
+
     loadData();
   }, []);
 
-  // Sync theme class on document.body (Default: Black & Red)
+  // Theme handling
   useEffect(() => {
-    if (isLightMode) {
-      document.body.classList.add('light-mode');
-    } else {
+    document.body.classList.toggle('light-mode', isLightMode);
+
+    return () => {
       document.body.classList.remove('light-mode');
-    }
+    };
   }, [isLightMode]);
 
-  // Handle Seat Selection & Deselection Toggle
-  const handleToggleSeat = (seat: Seat) => {
-    setSelectedSeats((prev) => {
-      const next = new Map(prev);
-      if (next.has(seat.id)) {
-        // Deselect
-        next.delete(seat.id);
-      } else {
-        // Select
-        next.set(seat.id, seat);
-      }
-      return next;
-    });
+  // Authentication
+  const requireLogin = (): boolean => {
+    if (user) return true;
+
+    setIsAuthModalOpen(true);
+    return false;
   };
 
-  // 1-Click Deselect from Sidebar chip [x]
-  const handleDeselectSeat = (seatId: string) => {
-    setSelectedSeats((prev) => {
-      const next = new Map(prev);
-      next.delete(seatId);
-      return next;
-    });
+  const handleAuthSuccess = (authenticatedUser: AuthUser) => {
+    setUser(authenticatedUser);
+    setIsAuthModalOpen(false);
   };
 
-  // Clear all seats
-  const handleClearAllSeats = () => {
+  const handleLogout = () => {
+    api.logout();
+    setUser(null);
     setSelectedSeats(new Map());
+    alert('You have been logged out.');
+  };
+
+  // Load shows whenever movie or date changes
+  useEffect(() => {
+    if (!selectedMovie) return;
+
+    let cancelled = false;
+
+    const loadShows = async () => {
+      setLoadingShows(true);
+      setShows([]);
+      setSelectedShow(null);
+      setShowSeats([]);
+      setSelectedSeats(new Map());
+
+      try {
+        const result = await api.getShows(
+          selectedMovie.id,
+          formatDate(selectedDate)
+        );
+
+        if (!cancelled) {
+          setShows(result);
+        }
+      } catch (error) {
+        console.error('Failed to load shows:', error);
+
+        if (!cancelled) {
+          setShows([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingShows(false);
+        }
+      }
+    };
+
+    loadShows();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedMovie, selectedDate]);
+
+  // Load seats whenever show changes
+  useEffect(() => {
+    if (!selectedShow) {
+      setShowSeats([]);
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadSeats = async () => {
+      setLoadingSeats(true);
+      setSelectedSeats(new Map());
+
+      try {
+        const result = await api.getShowSeats(selectedShow.id);
+
+        if (!cancelled) {
+          setShowSeats(result);
+
+          const booked = new Set<string>();
+
+          result.forEach((seat) => {
+            if (seat.state === 'BOOKED') {
+              booked.add(
+                `${seat.rowLabel}-${String(seat.seatNumber).padStart(2, '0')}`
+              );
+            }
+          });
+
+          setBookedSeats(booked);
+        }
+      } catch (error) {
+        console.error('Failed to load show seats:', error);
+
+        if (!cancelled) {
+          setShowSeats([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingSeats(false);
+        }
+      }
+    };
+
+    loadSeats();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedShow]);
+
+  // Movie selection
+  const handleSelectMovie = (movie: ContentItem) => {
+    setSelectedMovie(movie);
+    setSelectedSeats(new Map());
+    setSelectedShow(null);
   };
 
   // Date selection
   const handleSelectDate = (offset: number, dateObj: Date) => {
     setSelectedDayOffset(offset);
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    setSelectedDateText(`${months[dateObj.getMonth()]} ${dateObj.getDate()}, ${dateObj.getFullYear()}`);
-    // Clear seat selection on date switch
+    setSelectedDate(dateObj);
+    setSelectedSeats(new Map());
+    setSelectedShow(null);
+  };
+
+  // Venue selection
+  const handleSelectVenue = (venueId: number) => {
+    setSelectedVenueId(venueId);
+
+    const matchingShow = shows.find((show) => show.venueId === venueId);
+
+    setSelectedShow(matchingShow ?? null);
     setSelectedSeats(new Map());
   };
 
-  // Temporary 5-minute Seat Hold
-  const handleHoldSeats = async () => {
-    if (selectedSeats.size === 0) {
-      alert('Please select at least 1 seat first.');
-      return;
-    }
-    const seatIds = Array.from(selectedSeats.keys());
-    await api.holdSeats(selectedMovie?.id || 1, seatIds);
-    alert(`⏳ Hold Confirmed: ${seatIds.length} seat(s) reserved for 5 minutes.`);
+  // Show selection
+  const handleSelectShow = (show: Show) => {
+    setSelectedShow(show);
+    setSelectedVenueId(show.venueId);
+    setSelectedSeats(new Map());
   };
 
-  // Proceed to Payment & Generate Ticket
-  const handleProceedPayment = async () => {
-    if (!selectedMovie || selectedSeats.size === 0) return;
+  // Seat selection
+  const handleToggleSeat = (seat: Seat) => {
+    setSelectedSeats((previous) => {
+      const next = new Map(previous);
 
-    const seatIds = Array.from(selectedSeats.keys());
-    const subTotal = Array.from(selectedSeats.values()).reduce((acc, s) => acc + s.price, 0);
-    const totalAmount = subTotal + Math.round(subTotal * 0.02);
+      if (next.has(seat.id)) {
+        next.delete(seat.id);
+      } else {
+        next.set(seat.id, seat);
+      }
 
-    const ticket = await api.confirmBooking({
-      showId: selectedMovie.id,
-      seatIds,
-      totalAmount
-    });
-
-    const activeVenue = venues.find((v) => v.id === selectedVenueId)?.name || 'Cinema Stela';
-
-    setConfirmedTicket({
-      ...ticket,
-      movieTitle: selectedMovie.title,
-      venueName: activeVenue,
-      showTime: selectedShowtime,
-      date: selectedDateText,
-      seats: seatIds,
-      totalAmount
-    });
-
-    setIsTicketModalOpen(true);
-  };
-
-  // Close ticket modal and persist booked seats
-  const handleCloseTicketModal = () => {
-    setIsTicketModalOpen(false);
-    setBookedSeats((prev) => {
-      const next = new Set(prev);
-      selectedSeats.forEach((_, key) => next.add(key));
       return next;
     });
+  };
+
+  const handleDeselectSeat = (seatId: string) => {
+    setSelectedSeats((previous) => {
+      const next = new Map(previous);
+      next.delete(seatId);
+      return next;
+    });
+  };
+
+  const handleClearAllSeats = () => {
     setSelectedSeats(new Map());
   };
 
-  // Agentic AI helper: bulk set seats
+  // AI seat selection
   const handleSetSelectedSeatsByAI = (seats: Seat[]) => {
     const next = new Map<string, Seat>();
-    seats.forEach((s) => next.set(s.id, s));
+
+    seats.forEach((seat) => {
+      next.set(seat.id, seat);
+    });
+
     setSelectedSeats(next);
   };
 
+  // Hold seats
+  const handleHoldSeats = async () => {
+    if (!requireLogin()) return;
+
+    if (!selectedShow) {
+      alert('Please select a show first.');
+      return;
+    }
+
+    if (selectedSeats.size === 0) {
+      alert('Please select at least one seat.');
+      return;
+    }
+
+    try {
+      const seatIds = Array.from(selectedSeats.values())
+        .map((seat) => seat.showSeatId)
+        .filter((id): id is number => id != null);
+
+      if (seatIds.length !== selectedSeats.size) {
+        alert('Some selected seats have invalid IDs. Please refresh seats.');
+        return;
+      }
+
+      await api.holdSeats(selectedShow.id, seatIds);
+
+      alert(`Successfully held ${seatIds.length} seat(s).`);
+    } catch (error: any) {
+      alert(
+        error.response?.data?.message ||
+          'Unable to hold seats. Please try again.'
+      );
+    }
+  };
+
+  // Refresh seats after booking
+  const refreshSeats = async () => {
+    if (!selectedShow) return;
+
+    try {
+      const result = await api.getShowSeats(selectedShow.id);
+      setShowSeats(result);
+
+      const booked = new Set<string>();
+
+      result.forEach((seat) => {
+        if (seat.state === 'BOOKED') {
+          booked.add(
+            `${seat.rowLabel}-${String(seat.seatNumber).padStart(2, '0')}`
+          );
+        }
+      });
+
+      setBookedSeats(booked);
+    } catch (error) {
+      console.error('Unable to refresh seats:', error);
+    }
+  };
+
+  // Demo payment and booking
+  const handleProceedPayment = async () => {
+    if (!requireLogin()) return;
+
+    if (!selectedShow || selectedSeats.size === 0) {
+      alert('Please select a show and at least one seat.');
+      return;
+    }
+
+    const seatIds = Array.from(selectedSeats.values())
+      .map((seat) => seat.showSeatId)
+      .filter((id): id is number => id != null);
+
+    if (seatIds.length !== selectedSeats.size) {
+      alert('Some selected seats have invalid IDs. Please refresh seats.');
+      return;
+    }
+
+    setPaymentLoading(true);
+
+    try {
+      // Hold selected seats first
+      await api.holdSeats(selectedShow.id, seatIds);
+
+      // Create pending booking
+      const booking = await api.createBooking(selectedShow.id, seatIds);
+
+      if (!booking.razorpayOrderId) {
+        throw new Error('Could not create demo payment order.');
+      }
+
+      // This is a demo confirmation only. No real money is charged.
+      const paymentAccepted = window.confirm(
+        `BOOKIT Demo Payment\n\n` +
+          `Movie: ${selectedMovie?.title ?? booking.movieTitle}\n` +
+          `Venue: ${booking.venueName}\n` +
+          `Seats: ${booking.seats.join(', ')}\n` +
+          `Total: ₹${Number(booking.totalAmount).toFixed(2)}\n\n` +
+          `Click OK to simulate successful payment.\n` +
+          `No real money will be charged.`
+      );
+
+      if (!paymentAccepted) {
+        alert('Demo payment cancelled. Your seat hold will expire automatically.');
+        return;
+      }
+
+      // Verify demo payment with backend
+      const ticketResponse = await api.verifyPayment({
+        razorpayOrderId: booking.razorpayOrderId,
+        razorpayPaymentId: `MOCK_PAYMENT_${Date.now()}`,
+        razorpaySignature: 'BOOKIT_DEMO_PAYMENT',
+      });
+
+      const ticket = createTicket(ticketResponse);
+
+      setConfirmedTicket(ticket);
+      setIsTicketModalOpen(true);
+      setSelectedSeats(new Map());
+
+      await refreshSeats();
+    } catch (error: any) {
+      console.error('Booking/payment error:', error);
+
+      alert(
+        error.response?.data?.message ||
+          error.message ||
+          'Booking failed. Please try again.'
+      );
+    } finally {
+      setPaymentLoading(false);
+    }
+  };
+
+  const handleCloseTicketModal = () => {
+    setIsTicketModalOpen(false);
+    setConfirmedTicket(null);
+    setSelectedSeats(new Map());
+    refreshSeats();
+  };
+
+  const selectedDateText = formatDateText(selectedDate);
+
   if (!selectedMovie) {
-    return <div style={{ padding: 40, textAlign: 'center' }}>Loading BOOKIT Application...</div>;
+    return (
+      <div style={{ padding: 40, textAlign: 'center' }}>
+        Loading BOOKIT Application...
+      </div>
+    );
   }
 
   return (
     <div className="bookit-app-container">
-      {/* Topbar */}
       <Header
         isDarkMode={!isLightMode}
-        onToggleTheme={() => setIsLightMode(!isLightMode)}
+        onToggleTheme={() => setIsLightMode((previous) => !previous)}
         selectedDateText={selectedDateText}
+        user={user}
+        onLoginClick={() => setIsAuthModalOpen(true)}
+        onLogout={handleLogout}
       />
 
-      {/* Date Scroller Carousel */}
       <DateScroller
         selectedDayOffset={selectedDayOffset}
         onSelectDate={handleSelectDate}
       />
 
-      {/* Agentic AI Assistant Bar */}
       <AgenticAssistant
         catalog={catalog}
-        onSelectMovie={(movie) => {
-          setSelectedMovie(movie);
-          setSelectedSeats(new Map());
-        }}
+        onSelectMovie={handleSelectMovie}
         onSetSelectedSeats={handleSetSelectedSeatsByAI}
         bookedSeats={bookedSeats}
       />
 
-      {/* 3-Column Main Workspace */}
       <main className="app-workspace">
-        {/* Left Column: Catalog */}
         <MovieCatalog
           catalog={catalog}
           selectedMovieId={selectedMovie.id}
-          onSelectMovie={(movie) => {
-            setSelectedMovie(movie);
-            setSelectedSeats(new Map());
-          }}
+          onSelectMovie={handleSelectMovie}
         />
 
-        {/* Center Column: Seat Map */}
         <SeatMap
           movie={selectedMovie}
+          showSeats={showSeats}
           selectedSeats={selectedSeats}
-          bookedSeats={bookedSeats}
-          heldSeats={heldSeats}
           onToggleSeat={handleToggleSeat}
         />
 
-        {/* Right Column: Details, Showtimes, Selected List & Checkout */}
         <BookingSummary
           movie={selectedMovie}
           venues={venues}
-          selectedVenueId={selectedVenueId}
-          onSelectVenue={setSelectedVenueId}
-          selectedShowtime={selectedShowtime}
-          onSelectShowtime={setSelectedShowtime}
+          shows={shows}
+          selectedVenueId={selectedVenueId ?? 0}
+          selectedShowId={selectedShow?.id ?? null}
+          onSelectVenue={handleSelectVenue}
+          onSelectShow={handleSelectShow}
           selectedSeats={selectedSeats}
           onDeselectSeat={handleDeselectSeat}
           onClearAllSeats={handleClearAllSeats}
           onProceedPayment={handleProceedPayment}
           onHoldSeats={handleHoldSeats}
+          loadingShows={loadingShows}
+          loadingSeats={loadingSeats || paymentLoading}
         />
       </main>
 
-      {/* Ticket Modal */}
       <TicketModal
         isOpen={isTicketModalOpen}
         ticket={confirmedTicket}
         onClose={handleCloseTicketModal}
+      />
+
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => setIsAuthModalOpen(false)}
+        onSuccess={handleAuthSuccess}
       />
     </div>
   );

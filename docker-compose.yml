@@ -24,6 +24,7 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/bookit
       DB_USERNAME: postgres
       DB_PASSWORD: postgrespassword
+      DB_DRIVER: org.postgresql.Driver
       JWT_SECRET: bookit-super-secret-key-must-be-at-least-32-chars-long!
       RAZORPAY_KEY_ID: rzp_test_1DP5mmOlF5G5ag
       RAZORPAY_KEY_SECRET: test_secret_for_bookit_dev
